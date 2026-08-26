@@ -157,3 +157,43 @@ async def create_new_user(
     )
 
     return UserResponse.model_validate(user)
+
+
+@router.post("/register", response_model=TokenResponse, status_code=201)
+async def register(
+    body: LoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    Register a new user and automatically log them in.
+    """
+    client_ip = _get_client_ip(request)
+
+    try:
+        # Default to standard USER role
+        user = create_user(db, body.username, body.password, "USER")
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(e),
+        )
+
+    log_event(
+        db,
+        action="USER_REGISTERED",
+        resource_type="auth",
+        user_id=user.id,
+        resource_id=user.id,
+        details={"username": user.username},
+        ip_address=client_ip,
+        success=True,
+    )
+
+    # Automatically log in the new user
+    access_token = create_access_token(user.id, user.role)
+
+    return TokenResponse(
+        access_token=access_token,
+        user=UserResponse.model_validate(user),
+    )

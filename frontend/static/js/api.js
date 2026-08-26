@@ -74,6 +74,32 @@ const SaarthiAPI = (() => {
     }
 
     /**
+     * Register a new user and store the JWT token.
+     * Returns { success, data, error }
+     */
+    async function register(username, password) {
+        try {
+            const response = await fetch(`${API_BASE}/auth/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password }),
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                localStorage.setItem('saarthi_token', data.access_token);
+                localStorage.setItem('saarthi_user', JSON.stringify(data.user));
+                return { success: true, data };
+            } else {
+                return { success: false, error: data.detail || 'Registration failed' };
+            }
+        } catch (err) {
+            return { success: false, error: 'Network error. Is the server running?' };
+        }
+    }
+
+    /**
      * Logout: clear token and notify the server.
      */
     async function logout() {
@@ -139,9 +165,18 @@ const SaarthiAPI = (() => {
         return res.json();
     }
 
+    async function searchKnowledge(query, topK = 5) {
+        const res = await fetchWithAuth(`/knowledge/search`, {
+            method: 'POST',
+            body: JSON.stringify({ query: query, top_k: topK })
+        });
+        return res.json();
+    }
+
     // Public API
     return {
         login,
+        register,
         logout,
         getCurrentUser,
         isAuthenticated,
@@ -152,5 +187,6 @@ const SaarthiAPI = (() => {
         createTask,
         getTask,
         getMe,
+        searchKnowledge,
     };
 })();

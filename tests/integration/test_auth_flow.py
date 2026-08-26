@@ -61,6 +61,30 @@ class TestLogin:
         assert data["user"]["is_active"] is True
 
 
+class TestRegistration:
+    """Test public registration endpoint."""
+
+    def test_register_success(self, client):
+        response = client.post(
+            "/api/auth/register",
+            json={"username": "new_public_user", "password": "secure_password"},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert "access_token" in data
+        assert data["token_type"] == "bearer"
+        assert data["user"]["username"] == "new_public_user"
+        assert data["user"]["role"] == "USER"
+
+    def test_register_duplicate_username(self, client, regular_user):
+        # regular_user fixture creates "testuser"
+        response = client.post(
+            "/api/auth/register",
+            json={"username": "testuser", "password": "another_password"},
+        )
+        assert response.status_code == 409
+
+
 class TestProtectedEndpoints:
     """Test that protected endpoints require authentication."""
 

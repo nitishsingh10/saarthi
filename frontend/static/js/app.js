@@ -283,8 +283,31 @@ document.addEventListener('DOMContentLoaded', () => {
     const createTaskForm = document.getElementById('create-task-form');
 
     if (newTaskBtn && newTaskForm) {
-        newTaskBtn.addEventListener('click', () => {
+        newTaskBtn.addEventListener('click', async () => {
             newTaskForm.hidden = !newTaskForm.hidden;
+            if (!newTaskForm.hidden) {
+                // Populate documents
+                const docContainer = document.getElementById('task-context-docs');
+                docContainer.innerHTML = '<span class="text-gray text-sm">Loading documents...</span>';
+                try {
+                    const res = await SaarthiAPI.fetchWithAuth('/knowledge/documents');
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data.items.length === 0) {
+                            docContainer.innerHTML = '<span class="text-gray text-sm">No documents available in Knowledge Base.</span>';
+                        } else {
+                            docContainer.innerHTML = data.items.map(doc => `
+                                <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 5px;">
+                                    <input type="checkbox" name="task-docs" value="${escapeHtml(doc.filename)}">
+                                    <span style="font-size: 0.9em;">${escapeHtml(doc.filename)}</span>
+                                </label>
+                            `).join('');
+                        }
+                    }
+                } catch (e) {
+                    docContainer.innerHTML = '<span class="text-danger text-sm">Failed to load documents.</span>';
+                }
+            }
         });
     }
 
@@ -298,9 +321,18 @@ document.addEventListener('DOMContentLoaded', () => {
         createTaskForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const title = document.getElementById('task-title').value.trim();
-            const description = document.getElementById('task-description').value.trim();
+            let description = document.getElementById('task-description').value.trim();
 
             if (!title) return;
+
+            // Collect selected documents
+            const selectedDocs = Array.from(document.querySelectorAll('input[name="task-docs"]:checked'))
+                                      .map(cb => cb.value);
+            
+            if (selectedDocs.length > 0) {
+                const contextStr = "Context to use: " + selectedDocs.join(", ");
+                description = description ? `${description}\n\n${contextStr}` : contextStr;
+            }
 
             const result = await SaarthiAPI.createTask(title, description);
             if (result.ok) {
@@ -439,6 +471,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // --- Knowledge Base ---
+    let kbPollInterval = null;
+
     async function loadKnowledgeBase() {
         const tbody = document.querySelector('#kb-docs-table tbody');
         if (!tbody) return;
@@ -472,6 +506,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     `;
                     tbody.appendChild(tr);
                 });
+                
+                // Check if we need to poll
+                const needsPolling = data.items.some(doc => ['QUEUED', 'PROCESSING'].includes(doc.status));
+                
+                if (needsPolling && !kbPollInterval) {
+                    kbPollInterval = setInterval(loadKnowledgeBase, 3000);
+                } else if (!needsPolling && kbPollInterval) {
+                    clearInterval(kbPollInterval);
+                    kbPollInterval = null;
+                }
                 
                 // Attach delete listeners
                 document.querySelectorAll('.delete-doc-btn').forEach(btn => {
@@ -516,7 +560,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 
                 if (res.ok) {
                     fileInput.value = '';
-                    loadKnowledgeBase();
+                    loadKnowledgeBase(); // Starts polling automatically
                 } else {
                     const err = await res.json();
                     alert(`Upload failed: ${err.detail}`);
@@ -529,8 +573,96 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
-    
-    const kbAskForm = document.getElementById('kb-ask-form');
+
+    // --- Search & RAG Tabs ---
+    const tabKbAsk = document.getElementById('tab-kb-ask');
+    const tabKbSearch = document.getElementById('tab-kb-search');
+    const kbAskContainer = document.getElementById('kb-ask-container');
+    const kbSearchContainer = document.getElementById('kb-search-container');
+
+    if (tabKbAsk && tabKbSearch) {
+        tabKbAsk.addEventListener('click', () => {
+            tabKbAsk.classList.add('active');
+            tabKbAsk.style.borderBottom = '2px solid var(--primary-color)';
+            tabKbAsk.style.color = 'inherit';
+            tabKbAsk.style.fontWeight = 'bold';
+            
+            tabKbSearch.classList.remove('active');
+            tabKbSearch.style.borderBottom = 'none';
+            tabKbSearch.style.color = 'var(--text-gray)';
+            tabKbSearch.style.fontWeight = 'normal';
+            
+            kbAskContainer.style.display = 'block';
+            kbSearchContainer.style.display = 'none';
+        });
+
+        tabKbSearch.addEventListener('click', () => {
+            tabKbSearch.classList.add('active');
+            tabKbSearch.style.borderBottom = '2px solid var(--primary-color)';
+            tabKbSearch.style.color = 'inherit';
+            tabKbSearch.style.fontWeight = 'bold';
+            
+            tabKbAsk.classList.remove('active');
+            tabKbAsk.style.borderBottom = 'none';
+            tabKbAsk.style.color = 'var(--text-gray)';
+            tabKbAsk.style.fontWeight = 'normal';
+            
+            kbSearchContainer.style.display = 'block';
+            kbAskContainer.style.display = 'none';
+        });
+    }
+
+    // --- Raw Search Form ---
+    const kbSearchForm = document.getElementById('kb-search-form');
+    if (kbSearchForm) {
+        kbSearchForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const queryInput = document.getElementById('kb-search-query');
+            const query = queryInput.value.trim();
+            if (!query) return;
+            
+            const btn = document.getElementById('kb-search-btn');
+            const resultsArea = document.getElementById('kb-search-results-area');
+            const resultsList = document.getElementById('kb-search-results-list');
+            
+            btn.disabled = true;
+            btn.textContent = 'Searching...';
+            resultsArea.style.display = 'block';
+            resultsList.innerHTML = '<span class="text-gray">Searching vector store...</span>';
+            
+            try {
+                const data = await SaarthiAPI.searchKnowledge(query, 5);
+                
+                if (data.results && data.results.length > 0) {
+                    let html = '';
+                    data.results.forEach(res => {
+                        const meta = res.metadata;
+                        const pageText = meta.page_number ? ` (Page ${meta.page_number})` : '';
+                        html += `
+                            <div style="border-left: 3px solid var(--primary-color); padding-left: 10px; margin-bottom: 10px;">
+                                <div style="font-size: 0.8em; color: #888;">
+                                    <strong>${escapeHtml(meta.filename)}</strong>${pageText} — Score: ${res.metadata.score.toFixed(2)}
+                                </div>
+                                <div style="font-size: 0.9em; margin-top: 5px;">
+                                    "${escapeHtml(res.text)}"
+                                </div>
+                            </div>
+                        `;
+                    });
+                    resultsList.innerHTML = html;
+                } else {
+                    resultsList.innerHTML = '<em>No relevant results found.</em>';
+                }
+            } catch (err) {
+                resultsList.innerHTML = `<span class="text-danger">Search error: ${escapeHtml(err.message)}</span>`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Search';
+            }
+        });
+    }
+
+    // --- RAG Ask Form ---
     if (kbAskForm) {
         kbAskForm.addEventListener('submit', async (e) => {
             e.preventDefault();

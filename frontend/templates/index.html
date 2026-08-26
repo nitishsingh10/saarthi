@@ -135,7 +135,15 @@
                             <label for="task-description">Description (optional)</label>
                             <textarea id="task-description" rows="3" placeholder="Provide additional details..."></textarea>
                         </div>
-                        <div class="form-actions">
+                        <div class="form-group mt-2">
+                            <label>Include Context (Optional)</label>
+                            <div class="text-sm text-gray mb-2">Select documents for the agent to reference:</div>
+                            <div id="task-context-docs" style="max-height: 150px; overflow-y: auto; border: 1px solid var(--border-color); padding: 10px; border-radius: 4px; background: var(--bg-color);">
+                                <!-- Checkboxes populated by JS -->
+                                <span class="text-gray text-sm">Loading documents...</span>
+                            </div>
+                        </div>
+                        <div class="form-actions mt-4">
                             <button type="submit" class="btn btn-primary">Create Task</button>
                             <button type="button" class="btn btn-outline" id="cancel-task-btn">Cancel</button>
                         </div>
@@ -243,20 +251,45 @@
                         </div>
                     </div>
                     
-                    <!-- Right: Chat / RAG -->
+                    <!-- Right: Search & RAG -->
                     <div class="card">
-                        <h3>Ask SAARTHI</h3>
-                        <form id="kb-ask-form" class="mt-2">
-                            <div class="form-group">
-                                <textarea id="kb-query" rows="3" placeholder="Ask a question about your documents..." required></textarea>
-                            </div>
-                            <button type="submit" class="btn btn-primary" id="kb-ask-btn">Ask</button>
-                        </form>
+                        <h3>Search & RAG</h3>
                         
-                        <div id="kb-response-area" class="mt-4" style="display: none;">
-                            <div id="kb-response-content" class="response-box" style="white-space: pre-wrap; font-size: 0.9em; line-height: 1.4;"></div>
-                            <div id="kb-sources" class="mt-2" style="font-size: 0.8em; color: #aaa;"></div>
-                            <div id="kb-metrics" class="mt-2" style="font-size: 0.75em; color: #888;"></div>
+                        <div class="auth-tabs" style="display: flex; margin-bottom: 15px; border-bottom: 1px solid var(--border-color);">
+                            <button id="tab-kb-ask" class="tab-btn active" style="flex: 1; padding: 8px; background: none; border: none; cursor: pointer; border-bottom: 2px solid var(--primary-color); font-weight: bold;">Ask (RAG)</button>
+                            <button id="tab-kb-search" class="tab-btn" style="flex: 1; padding: 8px; background: none; border: none; cursor: pointer; color: var(--text-gray);">Raw Search</button>
+                        </div>
+                        
+                        <!-- RAG Form -->
+                        <div id="kb-ask-container">
+                            <form id="kb-ask-form">
+                                <div class="form-group">
+                                    <textarea id="kb-query" rows="3" placeholder="Ask a question about your documents..." required></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-primary" id="kb-ask-btn">Ask</button>
+                            </form>
+                            
+                            <div id="kb-response-area" class="mt-4" style="display: none;">
+                                <div id="kb-response-content" class="response-box" style="white-space: pre-wrap; font-size: 0.9em; line-height: 1.4;"></div>
+                                <div id="kb-sources" class="mt-2" style="font-size: 0.8em; color: #aaa;"></div>
+                                <div id="kb-metrics" class="mt-2" style="font-size: 0.75em; color: #888;"></div>
+                            </div>
+                        </div>
+
+                        <!-- Search Form -->
+                        <div id="kb-search-container" style="display: none;">
+                            <form id="kb-search-form">
+                                <div class="form-group">
+                                    <input type="text" id="kb-search-query" placeholder="Search keywords in documents..." required>
+                                </div>
+                                <button type="submit" class="btn btn-primary" id="kb-search-btn">Search</button>
+                            </form>
+                            
+                            <div id="kb-search-results-area" class="mt-4" style="display: none;">
+                                <h4>Results</h4>
+                                <div id="kb-search-results-list" class="mt-2" style="display: flex; flex-direction: column; gap: 10px;">
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
