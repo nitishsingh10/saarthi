@@ -1,0 +1,19 @@
+# SAARTHI — Docker Compose (Placeholder)
+# Full containerization will be implemented in a later milestone.
+# For now, run the application directly with Python.
+
+version: "3.8"
+
+services:
+  saarthi:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - SAARTHI_SERVER_HOST=0.0.0.0
+      - SAARTHI_SERVER_PORT=8000
+      - SAARTHI_DATABASE_URL=sqlite:///./storage/saarthi.db
+      - SAARTHI_EXTERNAL_API_ENABLED=false
+    volumes:
+      - ./storage:/app/storage
+    # TODO: Add Dockerfile in a future milestone

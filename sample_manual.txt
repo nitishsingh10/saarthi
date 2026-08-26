@@ -1,0 +1,18 @@
+Sovereign System Maintenance Manual
+Version: 1.4
+Date: August 2026
+
+1. INTRODUCTION
+This manual outlines the proper maintenance protocols for the Sovereign AI Server infrastructure. All operations described herein must be performed on air-gapped systems.
+
+2. COOLING SYSTEM
+The primary cooling system relies on a closed-loop liquid cooling architecture. The critical vibration threshold for the liquid pump is 0.45 mm/s. If vibration exceeds this threshold, the system must be immediately powered down to prevent cavitation damage to the pump impellers.
+
+3. POWER SUPPLY
+The uninterruptible power supply (UPS) batteries must be tested every 90 days. The maximum allowable voltage drop during a 10-minute load test is 1.2V.
+
+4. NETWORK INTERFACES
+All external network interfaces (eth1, eth2) must remain physically disconnected. Only eth0 is permitted to be connected to the internal LAN (192.168.100.x subnet).
+
+5. AUDIT LOGS
+Audit logs are stored in /var/log/saarthi/audit/. These logs are encrypted at rest using AES-256-GCM. The encryption key is derived from the hardware security module (HSM) on boot. If the HSM fails, the system will enter a read-only failsafe mode.

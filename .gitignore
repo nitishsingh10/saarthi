@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Environment files (contain secrets)
+.env
+
+# Database
+*.db
+*.db-journal
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Storage (runtime data)
+storage/documents/*
+storage/outputs/*
+storage/audit/*
+!storage/documents/.gitkeep
+!storage/outputs/.gitkeep
+!storage/audit/.gitkeep
+
+# Logs
+*.log
+logs/
+
+# Coverage
+.coverage
+htmlcov/
