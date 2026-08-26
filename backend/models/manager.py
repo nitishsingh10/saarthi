@@ -17,6 +17,7 @@ class GenerationRequest(BaseModel):
     system_prompt: Optional[str] = None
     images: Optional[List[str]] = None
     model: Optional[str] = None
+    response_format: Optional[str] = None
 
 
 class GenerationResponse(BaseModel):

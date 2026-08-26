@@ -1,0 +1,1 @@
+import re; manual = search_knowledge('pump manual'); relevant_info = re.findall(r'important details', manual); return relevant_info

@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     # Model Configuration (Milestone 2)
     # ──────────────────────────────────────────────
     model_provider: str = Field(default="ollama", description="Backend provider for models")
-    model_name: str = Field(default="qwen2.5:0.5b", description="Name of the text model to use")
+    model_name: str = Field(default="llama3:8b", description="Name of the text model to use")
     model_host: str = Field(default="http://localhost:11434", description="Host URL for the local model runtime")
     model_context_length: int = Field(default=8192, description="Context window size")
     model_timeout_seconds: int = Field(default=120, description="Timeout for model generation requests")

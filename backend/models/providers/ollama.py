@@ -60,6 +60,9 @@ class OllamaProvider(TextGenerationProvider):
         if request.images:
             payload["images"] = request.images
             
+        if request.response_format:
+            payload["format"] = request.response_format
+            
         if request.max_tokens:
             payload["options"]["num_predict"] = request.max_tokens
 

@@ -87,19 +87,27 @@ EXAMPLE VALID OUTPUT:
             request = GenerationRequest(
                 prompt=prompt,
                 system_prompt=system_prompt,
-                temperature=0.1 + (attempt * 0.1)  # Slightly increase temperature on retries
+                temperature=0.1 + (attempt * 0.1),  # Slightly increase temperature on retries
+                response_format="json"
             )
             
             response = await self.manager.generate_text(request)
+            logger.info("Raw LLM output", text=response.text)
             plan_text = response.text.strip()
             
-            # Remove potential markdown wrappers the model might add despite instructions
-            if plan_text.startswith("```json"):
-                plan_text = plan_text[7:]
-            if plan_text.startswith("```"):
-                plan_text = plan_text[3:]
-            if plan_text.endswith("```"):
-                plan_text = plan_text[:-3]
+            # Extract JSON block even if there is conversational text
+            start_idx = plan_text.find('{')
+            end_idx = plan_text.rfind('}')
+            if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+                plan_text = plan_text[start_idx:end_idx+1]
+            else:
+                # Fallback to naive stripping
+                if plan_text.startswith("```json"):
+                    plan_text = plan_text[7:]
+                elif plan_text.startswith("```"):
+                    plan_text = plan_text[3:]
+                if plan_text.endswith("```"):
+                    plan_text = plan_text[:-3]
                 
             plan_text = plan_text.strip()
             
@@ -114,7 +122,7 @@ EXAMPLE VALID OUTPUT:
                 return plan
                 
             except json.JSONDecodeError as e:
-                logger.error("Planner output was not valid JSON", attempt=attempt, error=str(e))
+                logger.error("Planner output was not valid JSON", attempt=attempt, error=str(e), raw_text=plan_text)
                 last_error = f"Invalid JSON output. Ensure you return ONLY valid JSON array inside 'steps'."
             except ValidationError as e:
                 logger.error("Planner output failed schema validation", attempt=attempt, error=str(e))
