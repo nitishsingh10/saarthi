@@ -88,6 +88,14 @@ async def ingest_document(
             
         doc_record.document_hash = doc_hash
         
+        # Skip parsing/embedding for datasets and images
+        if doc_record.file_type in ['csv', 'xlsx', 'png', 'jpg', 'jpeg']:
+            doc_record.status = "COMPLETED"
+            db.commit()
+            db.refresh(doc_record)
+            logger.info("Saved raw file (skipped embedding)", doc_id=doc_record.id, type=doc_record.file_type)
+            return doc_record
+        
         # 2. Parse
         parser = get_parser(file.filename)
         parsed_doc = parser.parse(file_path)

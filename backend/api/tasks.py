@@ -40,6 +40,7 @@ class TaskCreate(BaseModel):
     """Request body for creating a task."""
     title: str = Field(..., min_length=1, max_length=256)
     description: str | None = None
+    document_ids: list[str] = Field(default_factory=list)
 
 
 class TaskResponse(BaseModel):
@@ -82,6 +83,7 @@ async def create_task(
     task = manager.create_and_start_task(
         title=body.title, 
         description=body.description,
+        document_ids=body.document_ids,
         background_tasks=background_tasks
     )
 

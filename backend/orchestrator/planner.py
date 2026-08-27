@@ -4,7 +4,7 @@ import structlog
 
 from pydantic import ValidationError
 
-from backend.orchestrator.schemas import ExecutionPlan, PlanStep
+from backend.orchestrator.schemas import ExecutionPlan, PlanStep, StructuredTask
 from backend.orchestrator.tools.registry import registry
 from backend.models.service import get_model_manager
 from backend.models.manager import GenerationRequest
@@ -13,17 +13,66 @@ logger = structlog.get_logger("saarthi.orchestrator.planner")
 
 
 class Planner:
-    """Generates and validates execution plans using the local LLM."""
+    """Understands tasks, and generates/validates execution plans using the local LLM."""
     
     def __init__(self):
         self.manager = get_model_manager()
 
-    async def generate_plan(self, goal: str, context_memory: Optional[str] = None) -> ExecutionPlan:
-        """Generate an execution plan for a given goal."""
+    async def understand_task(self, raw_prompt: str, workspace_files: List[str] = None) -> StructuredTask:
+        """Parse natural language into a StructuredTask."""
+        workspace_context = f"Available files in workspace: {', '.join(workspace_files)}" if workspace_files else "No files in workspace."
+        tool_list = ", ".join([tool.name for tool in registry.get_all_tools()])
+        
+        system_prompt = f"""You are the SAARTHI Task Understanding Engine.
+Your job is to convert a user's raw prompt into a structured task representation.
+Do NOT create an execution plan yet. Just extract the goal, constraints, required capabilities, and expected outputs.
+
+AVAILABLE CAPABILITIES: {tool_list}
+
+{workspace_context}
+
+Return a JSON object strictly matching this schema:
+{{
+  "goal": "<string summarizing the task>",
+  "inputs": ["<list of file names or data sources mentioned>"],
+  "constraints": ["<list of any constraints or rules>"],
+  "required_outputs": ["<list of expected final deliverables>"],
+  "required_capabilities": ["<list of capability names needed>"],
+  "risk_level": "<low|medium|high>"
+}}
+
+EXAMPLE VALID OUTPUT:
+{{
+  "goal": "Write a report based on error.csv",
+  "inputs": ["error.csv"],
+  "constraints": [],
+  "required_outputs": ["report.docx"],
+  "required_capabilities": ["analyze_dataset", "generate_report"],
+  "risk_level": "low"
+}}
+"""
+        request = GenerationRequest(
+            prompt=raw_prompt,
+            system_prompt=system_prompt,
+            temperature=0.1,
+            response_format="json"
+        )
+        
+        try:
+            response = await self.manager.generate_text(request)
+            data = json.loads(self._extract_json(response.text))
+            return StructuredTask.model_validate(data)
+        except Exception as e:
+            logger.error("Failed to understand task, falling back to raw goal", error=str(e))
+            # Fallback
+            return StructuredTask(goal=raw_prompt)
+
+    async def generate_plan(self, task: StructuredTask, context_memory: Optional[str] = None) -> ExecutionPlan:
+        """Generate an execution plan for a given StructuredTask."""
         
         tool_descriptions = registry.format_tools_for_llm()
         
-        system_prompt = f"""You are the SAARTHI orchestrator. Your job is to break down the user's goal into a structured execution plan.
+        system_prompt = f"""You are the SAARTHI orchestrator. Your job is to break down the structured task into a structured execution plan.
 You must return a JSON object with a single "steps" array containing the plan.
 
 AVAILABLE CAPABILITIES:
@@ -45,9 +94,9 @@ RULES:
 2. The output MUST be valid JSON and ONLY JSON. No markdown wrappers.
 3. Every step must have a unique step_id starting from 1.
 4. If a step relies on the output of a previous step, include the previous step's ID in the dependencies array.
-5. If the user goal mentions an image, use `analyze_image`.
-6. If the user goal mentions tabular data or statistics on a CSV/XLSX, use `analyze_dataset`.
-7. If the user goal requires complex algorithms, custom logic, or executing python code, use `execute_python`.
+5. If the inputs mention an image, use `analyze_image`.
+6. If the inputs mention tabular data (CSV) use `analyze_dataset`.
+8. DO NOT use python execution unless specifically requested or if it's the only way to solve the math constraint.
 
 EXAMPLE VALID OUTPUT:
 {{
@@ -59,14 +108,6 @@ EXAMPLE VALID OUTPUT:
       "capability": "search_knowledge",
       "arguments": {{ "query": "vibration threshold", "top_k": 3 }},
       "dependencies": []
-    }},
-    {{
-      "step_id": 2,
-      "description": "Write report",
-      "action_type": "tool",
-      "capability": "generate_report",
-      "arguments": {{ "context": "Data from step 1", "instructions": "Summarize it" }},
-      "dependencies": [1]
     }}
   ]
 }}
@@ -76,7 +117,7 @@ EXAMPLE VALID OUTPUT:
         last_error = None
         
         for attempt in range(max_retries):
-            prompt = f"Goal: {goal}\n\n"
+            prompt = f"Goal: {task.goal}\nConstraints: {task.constraints}\nInputs: {task.inputs}\nOutputs: {task.required_outputs}\n\n"
             if context_memory:
                 prompt += f"Prior Context/Errors:\n{context_memory}\n\n"
             if last_error:
@@ -87,42 +128,28 @@ EXAMPLE VALID OUTPUT:
             request = GenerationRequest(
                 prompt=prompt,
                 system_prompt=system_prompt,
-                temperature=0.1 + (attempt * 0.1),  # Slightly increase temperature on retries
+                temperature=0.1 + (attempt * 0.1),
                 response_format="json"
             )
             
             response = await self.manager.generate_text(request)
-            logger.info("Raw LLM output", text=response.text)
-            plan_text = response.text.strip()
-            
-            # Extract JSON block even if there is conversational text
-            start_idx = plan_text.find('{')
-            end_idx = plan_text.rfind('}')
-            if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
-                plan_text = plan_text[start_idx:end_idx+1]
-            else:
-                # Fallback to naive stripping
-                if plan_text.startswith("```json"):
-                    plan_text = plan_text[7:]
-                elif plan_text.startswith("```"):
-                    plan_text = plan_text[3:]
-                if plan_text.endswith("```"):
-                    plan_text = plan_text[:-3]
-                
-            plan_text = plan_text.strip()
+            plan_text = self._extract_json(response.text)
             
             try:
                 plan_data = json.loads(plan_text)
-                # Pydantic will validate the schema
+                
+                # If the LLM returned just a list of steps instead of a dict with "steps"
+                if isinstance(plan_data, list):
+                    plan_data = {"steps": plan_data}
+                elif isinstance(plan_data, dict) and "steps" not in plan_data and "step_id" in plan_data:
+                    plan_data = {"steps": [plan_data]}
+                    
                 plan = ExecutionPlan.model_validate(plan_data)
-                
-                # Further validation: check capabilities and dependencies
                 self._validate_plan_semantics(plan)
-                
                 return plan
                 
             except json.JSONDecodeError as e:
-                logger.error("Planner output was not valid JSON", attempt=attempt, error=str(e), raw_text=plan_text)
+                logger.error("Planner output was not valid JSON", attempt=attempt, error=str(e))
                 last_error = f"Invalid JSON output. Ensure you return ONLY valid JSON array inside 'steps'."
             except ValidationError as e:
                 logger.error("Planner output failed schema validation", attempt=attempt, error=str(e))
@@ -132,6 +159,20 @@ EXAMPLE VALID OUTPUT:
                 last_error = str(e)
                 
         raise ValueError(f"Failed to generate a valid plan after {max_retries} attempts. Last error: {last_error}")
+
+    def _extract_json(self, text: str) -> str:
+        text = text.strip()
+        start_idx = text.find('{')
+        end_idx = text.rfind('}')
+        if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+            return text[start_idx:end_idx+1]
+        if text.startswith("```json"):
+            text = text[7:]
+        elif text.startswith("```"):
+            text = text[3:]
+        if text.endswith("```"):
+            text = text[:-3]
+        return text.strip()
             
     def _validate_plan_semantics(self, plan: ExecutionPlan):
         """Validates that tools exist and dependencies are logically sound."""
@@ -149,13 +190,11 @@ EXAMPLE VALID OUTPUT:
                 if not tool:
                     raise ValueError(f"Step {step.step_id} requests unknown capability '{step.capability}'.")
                     
-                # Validate the arguments against the tool's input schema
                 try:
                     tool.input_schema.model_validate(step.arguments)
                 except ValidationError as e:
                     raise ValueError(f"Invalid arguments for tool '{step.capability}' in step {step.step_id}: {e}")
             
-            # Validate dependencies
             for dep in step.dependencies:
                 if dep >= step.step_id:
                     raise ValueError(f"Step {step.step_id} has a future/cyclic dependency on step {dep}.")

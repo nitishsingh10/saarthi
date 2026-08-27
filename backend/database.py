@@ -71,6 +71,7 @@ def init_db():
     import backend.audit.models  # noqa: F401
     import backend.api.tasks  # noqa: F401
     import backend.knowledge.models  # noqa: F401
+    import backend.orchestrator.models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
 

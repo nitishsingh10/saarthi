@@ -39,10 +39,22 @@ async def run_task_background(task_id: str, user_id: str):
             user_id=user_id, resource_id=task.id, success=True
         )
         
+        # Setup workspace first so planner knows what files are available
+        workspace_dir = os.path.join(os.getcwd(), "storage", "tasks", str(task.id), "workspace")
+        os.makedirs(workspace_dir, exist_ok=True)
+        
+        workspace_files = []
+        if os.path.exists(workspace_dir):
+            workspace_files = [f for f in os.listdir(workspace_dir) if os.path.isfile(os.path.join(workspace_dir, f))]
+        
         # 1. Plan
         planner = Planner()
         try:
-            plan = await planner.generate_plan(task.title)
+            # First, understand the task (extract goal, constraints)
+            structured_task = await planner.understand_task(f"{task.title}\n{task.description or ''}", workspace_files)
+            
+            # Then generate the execution plan
+            plan = await planner.generate_plan(structured_task)
             task.plan = plan.model_dump()
             db.commit()
             
@@ -61,10 +73,6 @@ async def run_task_background(task_id: str, user_id: str):
             )
             return
 
-        # Setup workspace
-        workspace_dir = os.path.join(os.getcwd(), "storage", "tasks", str(task.id), "workspace")
-        os.makedirs(workspace_dir, exist_ok=True)
-        
         # 2. Execute
         executor = Executor(db, user_id, task, workspace_dir)
         await executor.run()
@@ -87,7 +95,7 @@ class TaskManager:
         self.db = db
         self.user_id = user_id
         
-    def create_and_start_task(self, title: str, description: Optional[str], background_tasks: BackgroundTasks) -> AgentTask:
+    def create_and_start_task(self, title: str, description: Optional[str], background_tasks: BackgroundTasks, document_ids: Optional[list[str]] = None) -> AgentTask:
         """Create a task and schedule it for execution."""
         task = AgentTask(
             user_id=self.user_id,
@@ -98,6 +106,26 @@ class TaskManager:
         self.db.add(task)
         self.db.commit()
         self.db.refresh(task)
+        
+        # Setup workspace and copy files
+        import shutil
+        from backend.knowledge.models import Document
+        
+        workspace_dir = os.path.join(os.getcwd(), "storage", "tasks", str(task.id), "workspace")
+        os.makedirs(workspace_dir, exist_ok=True)
+        
+        if document_ids:
+            for doc_id in document_ids:
+                doc = self.db.query(Document).filter(
+                    Document.id == doc_id, 
+                    Document.owner_id == self.user_id
+                ).first()
+                
+                if doc and doc.source_path and os.path.exists(doc.source_path):
+                    # Copy the file to the workspace
+                    target_path = os.path.join(workspace_dir, doc.filename)
+                    shutil.copy2(doc.source_path, target_path)
+                    logger.info("Copied file to workspace", task_id=task.id, filename=doc.filename)
         
         log_event(
             self.db, action="TASK_CREATED", resource_type="task",

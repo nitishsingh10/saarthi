@@ -2,6 +2,14 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 from pydantic import BaseModel, Field
 
+class StructuredTask(BaseModel):
+    goal: str
+    inputs: List[str] = Field(default_factory=list)
+    constraints: List[str] = Field(default_factory=list)
+    required_outputs: List[str] = Field(default_factory=list)
+    required_capabilities: List[str] = Field(default_factory=list)
+    risk_level: str = Field(default="low")
+    knowledge_scope: str = Field(default="task_workspace")
 
 class PlanStep(BaseModel):
     step_id: int

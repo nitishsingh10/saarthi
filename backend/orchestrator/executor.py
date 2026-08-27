@@ -1,4 +1,5 @@
 import json
+import os
 from typing import Optional, List, Dict, Any
 import structlog
 import time
@@ -169,7 +170,12 @@ class Executor:
             self.task.status = "PLANNING"
             self.db.commit()
             
-            new_plan = await self.planner.generate_plan(self.task.title, context_memory=context)
+            workspace_files = []
+            if self.workspace_dir and os.path.exists(self.workspace_dir):
+                workspace_files = [f for f in os.listdir(self.workspace_dir) if os.path.isfile(os.path.join(self.workspace_dir, f))]
+            
+            structured_task = await self.planner.understand_task(self.task.title, workspace_files)
+            new_plan = await self.planner.generate_plan(structured_task, context_memory=context)
             self.task.plan = new_plan.model_dump()
             self.task.status = "RUNNING"
             self.db.commit()
@@ -188,15 +194,42 @@ class Executor:
         """Extract final result and complete task."""
         # The final result is usually the output of the last step, particularly 'generate_report'.
         final_result = None
+        artifact_links = []
+        
+        for step in plan.steps:
+            if step.status == "success" and step.result:
+                # Collect artifact download links from any step
+                if isinstance(step.result, dict):
+                    if "path_reference" in step.result and "filename" in step.result:
+                        artifact_links.append({
+                            "filename": step.result["filename"],
+                            "path": step.result["path_reference"],
+                            "type": step.result.get("type", "")
+                        })
+        
+        # Extract the main text result from the last successful step
         for step in reversed(plan.steps):
             if step.status == "success" and step.result:
-                if step.capability == "generate_report" and "report_text" in step.result:
+                if step.capability == "generate_report" and isinstance(step.result, dict) and "report_text" in step.result:
                     final_result = step.result["report_text"]
                     break
-                elif "result" in step.result:
+                elif step.capability in ("generate_text_file", "generate_pdf") and isinstance(step.result, dict):
+                    final_result = f"Generated file: {step.result.get('filename', 'unknown')}"
+                    break
+                elif isinstance(step.result, dict) and "result" in step.result:
                     final_result = str(step.result["result"])
                     break
-                    
+        
+        # Append artifact download section to result
+        if artifact_links:
+            links_text = "\n\n---\n**Generated Files:**\n"
+            for link in artifact_links:
+                links_text += f"- [{link['filename']}]({link['path']})\n"
+            if final_result:
+                final_result += links_text
+            else:
+                final_result = "Task completed." + links_text
+        
         self._update_task_status("COMPLETED", result=final_result or "Task completed without explicit final output.")
         
         log_event(

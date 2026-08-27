@@ -93,9 +93,15 @@ class OllamaProvider(TextGenerationProvider):
             )
             
         except httpx.HTTPStatusError as e:
-            raise RuntimeError(f"Ollama generation failed: {e}")
+            if e.response.status_code == 404:
+                raise RuntimeError(f"Ollama model '{self.model_name}' not found. Please install it.")
+            raise RuntimeError(f"Ollama generation failed (HTTP {e.response.status_code}): {e}")
+        except httpx.ReadTimeout as e:
+            raise RuntimeError(f"Ollama generation timed out after {self.timeout}s: {e}")
+        except httpx.ConnectError as e:
+            raise RuntimeError(f"Ollama connection refused at {self.base_url}. Is Ollama running?")
         except httpx.RequestError as e:
-            raise RuntimeError(f"Ollama connection error: {e}")
+            raise RuntimeError(f"Ollama network error: {e}")
 
     async def get_status(self) -> ModelStatus:
         start_time = time.time()
@@ -153,6 +159,12 @@ class OllamaProvider(TextGenerationProvider):
             data = response.json()
             return data.get("embeddings", [])
         except httpx.HTTPStatusError as e:
-            raise RuntimeError(f"Ollama embed failed: {e}")
+            if e.response.status_code == 404:
+                raise RuntimeError(f"Ollama embedding model '{model}' not found.")
+            raise RuntimeError(f"Ollama embed failed (HTTP {e.response.status_code}): {e}")
+        except httpx.ReadTimeout as e:
+            raise RuntimeError(f"Ollama embedding timed out after {self.timeout}s: {e}")
+        except httpx.ConnectError as e:
+            raise RuntimeError(f"Ollama connection refused at {self.base_url}. Is Ollama running?")
         except httpx.RequestError as e:
-            raise RuntimeError(f"Ollama embed connection error: {e}")
+            raise RuntimeError(f"Ollama embed network error: {e}")

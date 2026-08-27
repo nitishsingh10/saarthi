@@ -147,10 +147,14 @@ const SaarthiAPI = (() => {
         return res.json();
     }
 
-    async function createTask(title, description) {
+    async function createTask(title, description, documentIds = []) {
         const res = await fetchWithAuth('/tasks', {
             method: 'POST',
-            body: JSON.stringify({ title, description: description || null }),
+            body: JSON.stringify({ 
+                title, 
+                description: description || null,
+                document_ids: documentIds 
+            }),
         });
         return { ok: res.ok, data: await res.json() };
     }

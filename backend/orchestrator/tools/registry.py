@@ -56,3 +56,4 @@ registry = ToolRegistry()
 
 # Import builtins to register them
 import backend.orchestrator.tools.builtins
+import backend.orchestrator.tools.generators

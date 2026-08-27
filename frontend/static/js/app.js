@@ -230,7 +230,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         
         if (task.result) {
-            resultDiv.textContent = task.result;
+            // Parse markdown-style links [filename](/path) into clickable download links
+            let resultHtml = escapeHtml(task.result);
+            resultHtml = resultHtml.replace(
+                /\[([^\]]+)\]\(([^)]+)\)/g,
+                '<a href="$2" download class="artifact-download-link" style="color: var(--primary-color); text-decoration: underline; font-weight: 500;">📥 $1</a>'
+            );
+            // Convert newlines to <br>
+            resultHtml = resultHtml.replace(/\n/g, '<br>');
+            resultDiv.innerHTML = resultHtml;
         } else {
             resultDiv.innerHTML = '<span class="text-gray">No result yet.</span>';
         }
@@ -247,13 +255,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     let html = '';
                     data.files.forEach(file => {
                         const dlUrl = `/api/tasks/${task.id}/workspace/${file}`;
+                        const icon = file.endsWith('.pdf') ? '📕' : file.endsWith('.docx') ? '📘' : '📄';
                         html += `
-                            <div style="border: 1px solid var(--border-color); padding: 10px; border-radius: 6px; display: flex; align-items: center; gap: 10px; background: var(--bg-color);">
-                                <span style="font-size: 1.2em;">📄</span>
-                                <div>
+                            <div style="border: 1px solid var(--border-color); padding: 12px 16px; border-radius: 8px; display: flex; align-items: center; gap: 12px; background: var(--bg-color); margin-bottom: 6px;">
+                                <span style="font-size: 1.4em;">${icon}</span>
+                                <div style="flex: 1;">
                                     <div style="font-weight: 500;">${escapeHtml(file)}</div>
-                                    <a href="${dlUrl}" target="_blank" style="font-size: 0.85em; color: var(--primary-color);">Download</a>
                                 </div>
+                                <a href="${dlUrl}" download="${escapeHtml(file)}" style="padding: 6px 14px; border-radius: 6px; background: var(--primary-color); color: white; text-decoration: none; font-size: 0.85em; font-weight: 500;">⬇ Download</a>
                             </div>
                         `;
                     });
@@ -298,7 +307,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         } else {
                             docContainer.innerHTML = data.items.map(doc => `
                                 <label style="display: flex; align-items: center; gap: 8px; margin-bottom: 5px;">
-                                    <input type="checkbox" name="task-docs" value="${escapeHtml(doc.filename)}">
+                                    <input type="checkbox" name="task-docs" value="${escapeHtml(doc.id)}" data-filename="${escapeHtml(doc.filename)}">
                                     <span style="font-size: 0.9em;">${escapeHtml(doc.filename)}</span>
                                 </label>
                             `).join('');
@@ -325,16 +334,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (!title) return;
 
-            // Collect selected documents
-            const selectedDocs = Array.from(document.querySelectorAll('input[name="task-docs"]:checked'))
-                                      .map(cb => cb.value);
+            // Collect selected document IDs
+            const selectedDocs = Array.from(document.querySelectorAll('input[name="task-docs"]:checked'));
+            const documentIds = selectedDocs.map(cb => cb.value);
+            const documentNames = selectedDocs.map(cb => cb.dataset.filename);
             
-            if (selectedDocs.length > 0) {
-                const contextStr = "Context to use: " + selectedDocs.join(", ");
+            if (documentNames.length > 0) {
+                const contextStr = "Context to use: " + documentNames.join(", ");
                 description = description ? `${description}\n\n${contextStr}` : contextStr;
             }
 
-            const result = await SaarthiAPI.createTask(title, description);
+            const result = await SaarthiAPI.createTask(title, description, documentIds);
             if (result.ok) {
                 newTaskForm.hidden = true;
                 createTaskForm.reset();
@@ -663,6 +673,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // --- RAG Ask Form ---
+    const kbAskForm = document.getElementById('kb-ask-form');
     if (kbAskForm) {
         kbAskForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -693,11 +704,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (res.ok) {
                     contentBox.textContent = data.answer;
                     
+                    // Store for download
+                    window._lastRagQuery = query;
+                    window._lastRagAnswer = data.answer;
+                    window._lastRagSources = [];
+                    
                     if (data.sources && data.sources.length > 0) {
                         let sourcesHtml = '<strong>Sources:</strong><ul style="padding-left: 20px; margin-top: 5px;">';
                         data.sources.forEach(src => {
                             const p = src.metadata.page_number ? `(Page ${src.metadata.page_number})` : '';
-                            sourcesHtml += `<li>${escapeHtml(src.metadata.filename)} ${p} - Score: ${src.metadata.score.toFixed(2)}</li>`;
+                            const label = `${src.metadata.filename} ${p} - Score: ${src.metadata.score.toFixed(2)}`;
+                            sourcesHtml += `<li>${escapeHtml(label)}</li>`;
+                            window._lastRagSources.push(label);
                         });
                         sourcesHtml += '</ul>';
                         sourcesBox.innerHTML = sourcesHtml;
@@ -706,6 +724,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     
                     metricsBox.innerHTML = `Model: ${data.model} | Retrieval: ${data.retrieval_latency_ms.toFixed(0)}ms | Generation: ${data.generation_latency_ms.toFixed(0)}ms`;
+                    
+                    // Show download buttons
+                    const downloadActions = document.getElementById('kb-download-actions');
+                    if (downloadActions) downloadActions.style.display = 'flex';
                 } else {
                     contentBox.innerHTML = `<span class="text-danger">Failed: ${escapeHtml(data.detail)}</span>`;
                 }

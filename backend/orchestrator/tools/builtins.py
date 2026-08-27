@@ -90,8 +90,13 @@ class GenerateReportTool(BaseTool):
     async def execute(self, arguments: GenerateReportInput, owner_id: str, workspace_dir: Optional[str] = None) -> GenerateReportOutput:
         manager = get_model_manager()
         
-        system_prompt = "You are a technical report generator for SAARTHI. Output strictly well-formatted Markdown."
-        prompt = f"Instructions:\n{arguments.instructions}\n\nContext / Data:\n{arguments.context}\n\nGenerate the report for '{arguments.title}':"
+        system_prompt = """You are a technical report generator for SAARTHI. Output strictly well-formatted Markdown.
+CRITICAL RULES:
+1. You MUST clearly distinguish between hard EVIDENCE (facts retrieved from tools/context) and INFERENCE (your conclusions or analysis).
+2. Explicitly cite the sources or tool outputs used for your evidence.
+3. If information is missing or uncertain, state this clearly under an "Uncertainties" or "Limitations" section.
+"""
+        prompt = f"Instructions:\n{arguments.instructions}\n\nContext / Data:\n{arguments.context}\n\nGenerate the structured report for '{arguments.title}':"
         
         req = GenerationRequest(prompt=prompt, system_prompt=system_prompt)
         res = await manager.generate_text(req)
@@ -191,9 +196,17 @@ class AnalyzeDatasetTool(BaseTool):
             else:
                 raise ValueError("Unsupported file format. Must be CSV or XLSX.")
                 
-            # For MVP, we extract basic stats since a full natural language to pandas engine is complex
+            # Expose schema and stats to the agent
+            schema = {col: str(dtype) for col, dtype in df.dtypes.items()}
             stats = df.describe(include='all').to_dict()
-            return AnalyzeDatasetOutput(summary=stats)
+            sample = df.head(3).to_dict(orient="records")
+            
+            return AnalyzeDatasetOutput(summary={
+                "schema": schema,
+                "statistics": stats,
+                "sample_rows": sample,
+                "total_rows": len(df)
+            })
             
         except Exception as e:
             raise ValueError(f"Dataset analysis failed: {e}")

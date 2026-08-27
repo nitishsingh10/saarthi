@@ -60,30 +60,48 @@ class TextGenerationProvider(ABC):
         pass
 
 
+from backend.models.router import ModelRouter
+
 class ModelManager:
     """
     Central manager for model interactions.
     The rest of SAARTHI interacts with this manager, not specific providers.
+    It uses the ModelRouter to determine the best model for a task if one is not explicitly provided.
     """
 
     def __init__(self, provider: TextGenerationProvider):
         self.provider = provider
+        self.router = ModelRouter()
 
     async def generate_text(self, request: GenerationRequest) -> GenerationResponse:
-        """Generate text using the configured provider."""
+        """Generate text using the configured provider, routing to the appropriate model."""
+        if not request.model:
+            # Route based on capabilities (e.g. if images are present, route to VISION model)
+            requires_vision = bool(request.images and len(request.images) > 0)
+            routed_model = self.router.route(
+                required_capability="text_generation", 
+                requires_vision=requires_vision
+            )
+            if routed_model:
+                request.model = routed_model
+                
         return await self.provider.generate_text(request)
 
     async def get_status(self) -> ModelStatus:
         """Get the status of the configured provider."""
         return await self.provider.get_status()
 
-    async def embed_batch(self, texts: list[str], model: str) -> list[list[float]]:
+    async def embed_batch(self, texts: list[str], model: str = None) -> list[list[float]]:
         """Generate embeddings for a list of texts using the provider."""
         if not texts:
             return []
+            
+        if not model:
+            model = self.router.route(required_capability="embedding") or "nomic-embed-text"
+            
         return await self.provider.embed_batch(texts, model)
 
-    async def embed_text(self, text: str, model: str) -> list[float]:
+    async def embed_text(self, text: str, model: str = None) -> list[float]:
         """Generate an embedding for a single text."""
         result = await self.embed_batch([text], model)
         return result[0] if result else []

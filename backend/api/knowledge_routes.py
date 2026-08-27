@@ -40,15 +40,19 @@ async def upload_document(
     allowed_types = [
         "application/pdf", 
         "text/plain", 
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/csv",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "image/png",
+        "image/jpeg"
     ]
     
-    if file.content_type not in allowed_types and not file.filename.endswith(('.pdf', '.txt', '.docx')):
-        raise HTTPException(status_code=400, detail="Unsupported file type. Only PDF, TXT, and DOCX are allowed.")
+    allowed_exts = ('.pdf', '.txt', '.docx', '.csv', '.xlsx', '.png', '.jpg', '.jpeg')
+    if file.content_type not in allowed_types and not file.filename.lower().endswith(allowed_exts):
+        raise HTTPException(status_code=400, detail=f"Unsupported file type. Only {allowed_exts} are allowed.")
         
     try:
-        # For MVP we are doing this synchronously to easily verify it works.
-        # In production this would be: background_tasks.add_task(ingest_document, file, current_user.id, db)
         doc = await ingest_document(file, current_user.id, db)
         return doc
     except ValueError as e:
@@ -218,3 +222,72 @@ async def ask(
     except Exception as e:
         logger.error("RAG ask failed", request_id=request_id, error=str(e))
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+
+
+from pydantic import BaseModel, Field
+from typing import List as TypingList
+from fastapi.responses import Response
+from datetime import datetime
+
+class ExportPDFRequest(BaseModel):
+    query: str = Field(..., description="The original question")
+    answer: str = Field(..., description="The RAG answer text")
+    sources: TypingList[str] = Field(default=[], description="Source citations")
+
+@router.post("/export-pdf")
+async def export_pdf(
+    request: ExportPDFRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Generate and return a PDF from a RAG response."""
+    try:
+        from fpdf import FPDF
+
+        pdf = FPDF()
+        pdf.add_page()
+
+        # Title
+        pdf.set_font("Helvetica", "B", 16)
+        pdf.cell(0, 10, "SAARTHI Knowledge Base Report", ln=True, align="C")
+        pdf.ln(3)
+
+        # Timestamp
+        pdf.set_font("Helvetica", "I", 9)
+        pdf.set_text_color(100, 100, 100)
+        pdf.cell(0, 5, f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} by {current_user.username}", ln=True, align="C")
+        pdf.ln(8)
+        pdf.set_text_color(0, 0, 0)
+
+        # Question
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.cell(0, 8, "Question", ln=True)
+        pdf.set_font("Helvetica", "", 11)
+        pdf.multi_cell(190, 6, request.query)
+        pdf.ln(6)
+
+        # Answer
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.cell(0, 8, "Answer", ln=True)
+        pdf.set_font("Helvetica", "", 11)
+        pdf.multi_cell(190, 6, request.answer)
+        pdf.ln(6)
+
+        # Sources
+        if request.sources:
+            pdf.set_font("Helvetica", "B", 12)
+            pdf.cell(0, 8, "Sources", ln=True)
+            pdf.set_font("Helvetica", "I", 10)
+            for src in request.sources:
+                pdf.multi_cell(190, 5, f"- {src}")
+
+        pdf_bytes = pdf.output(dest='S')
+
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": "attachment; filename=saarthi_response.pdf"
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PDF export failed: {str(e)}")

@@ -1,0 +1,19 @@
+John Doe
+Software Engineer
+Email: john.doe@example.com
+
+Experience
+==========
+Senior Software Engineer at Tech Corp
+- Built scalable backends using Python and FastAPI.
+- Implemented RAG pipelines and vector search with ChromaDB.
+- Optimized local model deployments using Ollama.
+
+Education
+=========
+B.S. in Computer Science
+University of Technology
+
+Skills
+======
+Python, Javascript, React, SQL, Vector Databases, Generative AI

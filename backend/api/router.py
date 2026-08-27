@@ -12,6 +12,7 @@ from backend.api.tasks import router as tasks_router
 from backend.api.audit_routes import router as audit_router
 from backend.api.models_routes import router as models_router
 from backend.api.knowledge_routes import router as knowledge_router
+from backend.api.artifacts import router as artifacts_router
 
 api_router = APIRouter(prefix="/api")
 
@@ -22,3 +23,4 @@ api_router.include_router(tasks_router)
 api_router.include_router(audit_router)
 api_router.include_router(models_router)
 api_router.include_router(knowledge_router)
+api_router.include_router(artifacts_router)

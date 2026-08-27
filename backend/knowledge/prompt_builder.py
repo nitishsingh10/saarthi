@@ -41,7 +41,7 @@ Instructions:
 2. Avoid inventing or hallucinating unsupported facts.
 3. Distinguish evidence from your own inference.
 4. Cite source documents and pages when providing information. Use a format like [Source: filename.pdf, Page: X].
-5. If the evidence is insufficient to fully answer the question, state that clearly.
+5. If the information is NOT present in the evidence, you MUST explicitly state that the available evidence is insufficient. Do NOT invent, guess, or hallucinate an answer.
 
 {evidence_text}
 
